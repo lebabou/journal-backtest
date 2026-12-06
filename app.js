@@ -932,7 +932,7 @@
       ${block('Erreurs', t.mistakes)}${block('Notes', t.notes)}${block('Amélioration pour demain', t.improvement)}`);
     bindShots($('#modal'), t);
     $('#m-close').onclick = closeModal; $('#m-edit').onclick = () => editTrade(t.n);
-    $('#m-del').onclick = async () => { if (confirm(`Supprimer définitivement le trade #${t.n} ?\n(une copie de sauvegarde du jour est conservée dans backups/)`)) { DB.trades = DB.trades.filter(x => x.n !== t.n); if (await save('Trade supprimé')) { closeModal(); render(); } } };
+    $('#m-del').onclick = async () => { if (confirm(`Supprimer définitivement le trade #${t.n} ?\n(récupérable ensuite dans Données → Sauvegardes et versions)`)) { DB.trades = DB.trades.filter(x => x.n !== t.n); if (await save('Trade supprimé')) { closeModal(); render(); } } };
     const order = DB.trades.map(x => x.n).sort((a, b) => a - b), i = order.indexOf(t.n);
     $('#m-prev').disabled = i <= 0; $('#m-next').disabled = i >= order.length - 1;
     $('#m-prev').onclick = () => openTrade(order[i - 1]); $('#m-next').onclick = () => openTrade(order[i + 1]);
@@ -4722,6 +4722,48 @@
     setInterval(() => { updateStatusBar(); reviewAlertsOnce(); }, 30 * 60 * 1000);
   }
   { const _r5 = render; render = function () { _r5(); if (!_startupDone && DB) setTimeout(startupOnce, 0); }; }
+
+  /* ================= V17 : effacer tous les trades ================= */
+  function wipeTradesHTML() {
+    const n = (DB.trades || []).length;
+    return `<h2>Effacer tous les trades</h2><div class="card danger-zone"><p class="small">Supprime les <b>${n}</b> trade(s) de ce journal. Sont conservés : plans de trading, revues, post-market, notes, objectifs, listes et réglages.</p>
+      <p class="small">Une sauvegarde complète est créée sur Google Drive juste avant l'effacement : tu pourras tout récupérer dans « Sauvegardes et versions ».</p>
+      <button class="btn danger" id="wipe-open"${n ? '' : ' disabled'}>Effacer tous les trades</button></div>`;
+  }
+  function openWipe() {
+    const n = DB.trades.length; if (!n) return;
+    showModal(`<div class="mhead"><h1>Effacer tous les trades ?</h1></div>
+      <p>Les <b>${n} trades</b> de ce journal vont être supprimés. Le reste du journal est conservé.</p>
+      <p class="small">1. Une sauvegarde complète est d'abord envoyée sur Google Drive.<br>2. Les trades sont ensuite effacés.</p>
+      <label class="wipe-lbl">Pour confirmer, tape <b>EFFACER</b><input id="wipe-word" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+      <div id="wipe-msg" class="small"></div>
+      <div class="actions"><button class="btn" id="wipe-cancel">Annuler</button><button class="btn danger" id="wipe-go" disabled>Effacer les ${n} trades</button></div>`);
+    const w = $('#wipe-word'), go = $('#wipe-go'), msg = $('#wipe-msg');
+    w.oninput = () => { go.disabled = w.value.trim().toUpperCase() !== 'EFFACER'; };
+    $('#wipe-cancel').onclick = closeModal;
+    let noBackupOk = false;
+    go.onclick = async () => {
+      go.disabled = true; w.disabled = true;
+      if (!noBackupOk) {
+        msg.textContent = 'Sauvegarde sur Google Drive…';
+        try {
+          const name = BK_PREFIX + 'avant-effacement-' + todayISO() + '-' + Date.now().toString(36) + '.json';
+          await Drive.writeNamed(name, DB);
+          msg.textContent = '✓ Sauvegarde créée : ' + name;
+        } catch (e) {
+          msg.innerHTML = `<span class="neg">La sauvegarde sur Drive a échoué (${esc(e.message)}).</span> Rien n'a été effacé. Tu peux <button class="btn sm" id="wipe-exp">Exporter le journal (JSON)</button> puis effacer sans sauvegarde Drive : <button class="btn sm danger" id="wipe-force">Effacer sans sauvegarde Drive</button>`;
+          $('#wipe-exp').onclick = () => { const b = document.getElementById('x-json'); if (b) b.click(); };
+          $('#wipe-force').onclick = () => { noBackupOk = true; go.disabled = false; go.click(); };
+          return;
+        }
+      }
+      DB.trades = [];
+      if (await save(`${n} trades effacés`)) { closeModal(); render(); }
+      else { msg.innerHTML = '<span class="neg">L\'enregistrement a échoué : les trades restent effacés sur cet appareil et seront envoyés sur Drive au retour de la connexion.</span>'; }
+    };
+    w.focus();
+  }
+  { const _rdat2 = renderData; renderData = function () { _rdat2(); try { $('#main').insertAdjacentHTML('beforeend', wipeTradesHTML()); $('#wipe-open').onclick = openWipe; } catch (e) { console.error(e); } }; }
 
   /* ---------- DONNÉES ---------- */
   function download(name, text, mime) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: mime })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
